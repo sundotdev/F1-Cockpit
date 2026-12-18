@@ -4,7 +4,8 @@
   const app = $('app'), View = window.View, Tilt = window.Tilt, inClaude = window.Link.inClaude(), link = new window.Link({ status: s => onLink(s) });
   let view = '', remote = false;
   const KEY = 'f1-cockpit', saved = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } })();
-  const cfg = { engine: E[saved.engine] ? saved.engine : 'v6', view: window.AUDIO_VIEWS[saved.view] ? saved.view : 'onboard', mode: ['auto', 'area', 'slide', 'hold'].includes(saved.mode) ? saved.mode : 'auto', auto: saved.auto !== false, level: window.RaceCore.LEVELS[saved.level] ? saved.level : 'easy', gmode: saved.gmode === 'time' ? 'time' : 'race', cam: saved.cam === 'chase' ? 'chase' : 'cockpit', records: saved.records || {}, psize: ['s', 'm', 'l'].includes(saved.psize) ? saved.psize : 'm', swap: !!saved.swap, steer: ['tilt', 'drag'].includes(saved.steer) ? saved.steer : inClaude ? 'drag' : 'tilt', sens: saved.sens >= 1 && saved.sens <= 10 ? saved.sens : 6, mix: Object.assign({}, audio.mix, saved.mix) };
+  const cfg = { engine: E[saved.engine] ? saved.engine : 'v6', view: window.AUDIO_VIEWS[saved.view] ? saved.view : 'onboard', mode: ['auto', 'area', 'slide', 'hold'].includes(saved.mode) ? saved.mode : 'auto', auto: saved.auto !== false, level: window.RaceCore.LEVELS[saved.level] ? saved.level : 'easy', gmode: saved.gmode === 'time' ? 'time' : 'race', cam: saved.cam === 'chase' ? 'chase' : 'cockpit', records: Object.assign({}, saved.records), car: saved.car >= 0 && saved.car < 6 ? saved.car : 0, stars: saved.stars || 0, races: saved.races || 0, foe: saved.foe >= 0 && saved.foe < 7 ? saved.foe : 6, won: saved.won || 0, lost: saved.lost || 0, track: window.RaceCore.TRACKS[saved.track] ? saved.track : 'bay', psize: ['s', 'm', 'l'].includes(saved.psize) ? saved.psize : 'm', swap: !!saved.swap, steer: ['tilt', 'drag'].includes(saved.steer) ? saved.steer : inClaude ? 'drag' : 'tilt', sens: saved.sens >= 1 && saved.sens <= 10 ? saved.sens : 6, mix: Object.assign({}, audio.mix, saved.mix) };
+  if (cfg.records.v6 && !cfg.records['bay-easy']) cfg.records['bay-easy'] = cfg.records.v6;                // older versions kept one record per engine
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (e) { /* storage blocked */ } };
   Object.assign(audio.mix, cfg.mix); audio.view = cfg.view; audio.setEngine(cfg.engine);
 
@@ -66,10 +67,9 @@
   $('start').onclick = () => { if (remote) return press('s'); if (car.on || car.startT) { stopTest(); car.stop(); say('ดับเครื่อง'); } else ignite(); };
   $('drs').onclick = () => { if (remote) return press('r'); if (car.v * 3.6 < 60) return say('DRS เปิดได้เมื่อเร็วเกิน 60 กม./ชม.'); car.drs = !car.drs; };
   const B = $('boost'); B.disabled = !E[cfg.engine].ers;
-  B.addEventListener('pointerdown', e => { boostHeld = true; try { B.setPointerCapture(e.pointerId); } catch (x) { /* ignore */ } });
-  ['pointerup', 'pointercancel', 'lostpointercapture', 'contextmenu'].forEach(n => B.addEventListener(n, e => { if (n === 'contextmenu') e.preventDefault(); else boostHeld = false; }));
-  const muteText = () => { $('mute').setAttribute('aria-pressed', String(audio.muted)); $('mute').textContent = audio.muted ? 'เปิดเสียง' : 'ปิดเสียง'; }, toggleMute = () => { unlock(); audio.setMuted(!audio.muted); muteText(); };
-  $('mute').onclick = toggleMute;
+  B.onclick = () => { boostHeld = !boostHeld; };                                              // tap on, tap off; braking also ends it
+  const muteText = () => { $('mute').setAttribute('aria-pressed', String(audio.muted)); $('mute').textContent = $('gmute').textContent = audio.muted ? 'เปิดเสียง' : 'ปิดเสียง'; }, toggleMute = () => { unlock(); audio.setMuted(!audio.muted); muteText(); };
+  $('mute').onclick = $('gmute').onclick = toggleMute;
 
   /* ---------- steering ---------- */
   const strips = [new window.Strip($('gsteer'), unlock), new window.Strip($('wsteer'), unlock)], drawSteer = [];
@@ -92,18 +92,19 @@
   pick('pswap', [['false', 'เร่งขวา'], ['true', 'เร่งซ้าย']], () => cfg.swap, k => { cfg.swap = k === 'true'; layout(); });
   $('sensbox').innerHTML = `<label for="sens">ความไว<input type="range" id="sens" min="1" max="10" value="${cfg.sens}"><output>${cfg.sens}</output></label>`;
   $('sens').addEventListener('input', e => { cfg.sens = +e.target.value; e.target.nextElementSibling.textContent = cfg.sens; layout(); save(); });
-  $('zero').onclick = $('gzero').onclick = () => Tilt.center();
+  $('zero').onclick = $('gzero').onclick = e => { Tilt.center(); const b = e.currentTarget, t = b.textContent; b.textContent = 'ตั้งแล้ว'; setTimeout(() => { b.textContent = t; }, 1200); };
   const touchOn = () => app.classList.add('touch'); if (View.coarse()) touchOn(); window.addEventListener('pointerdown', e => { if (e.pointerType === 'touch') touchOn(); }, true);
 
   /* ---------- pages: wheel, game, pair ---------- */
-  const game = new window.Game({ car, audio, cfg, save, unlock, steer, boost: on => { boostHeld = on; }, exit: () => go('wheel'), hit: () => { hits++; } });
-  const begin = $('go').onclick; $('go').onclick = async () => { unlock(); if (link.role !== 'host') await wantTilt(); Tilt.value = 0; begin(); };
+  const game = new window.Game({ car, audio, cfg, save, unlock, steer, boost: () => { boostHeld = !boostHeld; }, exit: v => go(v), hit: () => { hits++; } });
+  const begin = $('go').onclick; $('go').onclick = async () => { unlock(); if (link.role !== 'host') await wantTilt(); Tilt.value = 0; if (tilting() && View.coarse() && View.locked === null) { autoLock = true; View.lock('current'); } begin(); };
   const LV = window.RaceCore.LEVELS, lvHelp = () => { $('lvhelp').textContent = LV[cfg.level].hint; }; lvHelp();
-  pick('gmodes', [['race', 'แข่ง 3 รอบ'], ['time', 'จับเวลา']], () => cfg.gmode, k => { cfg.gmode = k; });
-  pick('levels', Object.entries(LV).map(([k, v]) => [k, v.name]), () => cfg.level, k => { cfg.level = k; lvHelp(); });
-  const go = v => { if (location.hash === '#' + v) show(v); else location.hash = v; };
+  pick('gmodes', [['race', 'แข่ง 3 รอบ'], ['time', 'จับเวลา']], () => cfg.gmode, k => { cfg.gmode = k; if (game.race) game.setup(); });
+  pick('levels', Object.entries(LV).map(([k, v]) => [k, v.name]), () => cfg.level, k => { cfg.level = k; lvHelp(); game.drawTracks(); if (game.race) game.setup(); });
+  let autoLock = false; const go = v => { history.replaceState(null, '', '#' + v); show(v); };                  // no history entry, so a swipe back cannot end a race
   const show = async v => {
     const was = view; view = v; app.dataset.view = v; $('sheet').hidden = true; document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === v)));
+    if (v !== 'game' && autoLock) { autoLock = false; if (!View.full) View.unlock(); }
     if (v !== 'game' && game.active) { game.close(); audio.setView(cfg.view); }
     if (v === 'wheel' && link.role === 'host') { link.close(); hosting(); }
     if (v !== 'wheel') unlinkWheel();
@@ -116,7 +117,7 @@
   };
   const route = () => {
     const m = /^#(wheel|game|pair)(?:-(\d{6}))?$/.exec(location.hash);
-    if (m && m[2]) { show('pair'); pairStep('joinbox'); $('codein').value = m[2]; $('joinstate').textContent = 'ได้รหัสแล้ว กดปุ่มเพื่อเริ่ม'; } else show(m ? m[1] : 'wheel');
+    if (m && m[2]) { show('pair'); pairStep('joinbox'); $('codein').value = m[2]; $('joinstate').textContent = 'ได้รหัสแล้ว กดปุ่มเพื่อเริ่ม'; } else show(m ? m[1] : 'game');
   };
   window.addEventListener('hashchange', route);
   $('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { unlock(); go(b.dataset.v); } });
@@ -124,7 +125,7 @@
   /* ---------- two devices ---------- */
   const pairStep = id => ['roles', 'hostbox', 'joinbox'].forEach(k => { $(k).hidden = k !== id; }), hosting = () => app.classList.toggle('hosting', link.role === 'host' && link.up);
   const loadScript = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = no; document.body.append(s); });
-  const WORDS = { opening: 'กำลังเตรียมการเชื่อมต่อ', waiting: 'พร้อมแล้ว รอพวงมาลัย', failed: 'เชื่อมต่อไม่ได้ เช็กอินเทอร์เน็ตแล้วลองอีกครั้ง', notfound: 'ไม่พบรหัสนี้ เช็กเลขบนจอเกมอีกครั้ง', signin: 'ในลิงก์ Claude ต้องล็อกอินบัญชีเจ้าของหน้านี้ทั้ง 2 เครื่อง หรือเล่นผ่าน GitHub Pages', lost: 'หลุดการเชื่อมต่อ กำลังต่อใหม่', up: 'เชื่อมแล้ว' };
+  const WORDS = { opening: 'กำลังเตรียมการเชื่อมต่อ', waiting: 'พร้อมแล้ว รอพวงมาลัย', failed: 'เชื่อมต่อไม่ได้ เช็กอินเทอร์เน็ตแล้วลองอีกครั้ง', notfound: 'ไม่พบรหัสนี้ เช็กเลขบนจอเกมอีกครั้ง', signin: 'ในลิงก์ Claude ต้องล็อกอินบัญชีเจ้าของหน้านี้ทั้ง 2 เครื่อง หรือเล่นผ่าน GitHub Pages', slow: 'ยังไม่เจอจอเกม ให้ทั้ง 2 เครื่องต่อ Wi-Fi เดียวกัน แล้วลองใหม่', lost: 'หลุดการเชื่อมต่อ กำลังต่อใหม่', up: 'เชื่อมแล้ว' };
   let seen = null, lights = 0, hits = 0, hitSeen = null;
   const drawCode = async () => {
     $('code').textContent = link.code.slice(0, 3) + ' ' + link.code.slice(3); if (!window.qrcode) await loadScript('lib/qrcode.js');
@@ -147,7 +148,7 @@
     history.replaceState(null, '', '#wheel'); show('wheel'); layout();
   };
   const unlinkWheel = () => {
-    if (!remote) return; remote = false; link.close(); app.classList.remove('remote', 'lost'); car.stop(); car.reset(); car.best = null; lights = 0; audio.setMuted(false); muteText(); label('neutral', 'N', 'เกียร์ว่าง'); $('joinbtn').disabled = false;
+    if (!remote) return; remote = false; link.close(); app.classList.remove('remote', 'lost', 'onrace'); $('pflash').className = ''; $('drs').classList.remove('hint'); car.stop(); car.reset(); car.best = null; lights = 0; audio.setMuted(false); muteText(); label('neutral', 'N', 'เกียร์ว่าง'); $('joinbtn').disabled = false;
   };
   $('ashost').onclick = () => { unlock(); pairStep('hostbox'); link.open('host'); };
   $('aswheel').onclick = () => { pairStep('joinbox'); $('joinstate').textContent = ''; $('codein').focus(); };
@@ -156,7 +157,7 @@
     $('codein').blur(); unlock(); await wantTilt(); link.open('wheel', code);
   };
   document.querySelectorAll('[data-back]').forEach(b => { b.onclick = () => { link.close(); hosting(); $('joinbtn').disabled = false; pairStep('roles'); history.replaceState(null, '', '#pair'); }; });
-  $('unlink').onclick = () => { unlinkWheel(); go('pair'); };
+  $('unlink').onclick = () => { const b = $('unlink'); if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'กดอีกครั้ง'; setTimeout(() => { delete b.dataset.sure; b.textContent = 'เลิกเชื่อม'; }, 2500); return; } unlinkWheel(); go('pair'); };
 
   const num = (v, a, b) => typeof v === 'number' && isFinite(v) ? Math.min(b, Math.max(a, v)) : 0;       // the other device is only trusted with numbers in range
   const round = (v, k) => Math.round(v * k) / k;
@@ -171,24 +172,27 @@
   };
   const toWheel = () => {
     const R = game.active && game.race; link.send({ e: cfg.engine, r: Math.round(car.rpm), v: round(car.v, 10), k: car.gear, c: round(car.soc, 100), l: round(car.lapT, 100), t: car.best ? round(car.best, 100) : 0, d: car.delta === null ? null : round(car.delta, 100), D: +car.drs, X: +!!car.boost,
-      G: round(car.g, 10), T: car.tyres.map(Math.round), o: +car.on, w: round(car.load, 50), L: R ? R.lights : 0, S: !R ? 'menu' : game.paused ? 'pause' : R.state, P: R ? (R.state === 'done' ? R.place0 : R.place) : 0, N: R ? R.lap : 0, R: R && R.mode === 'race' ? R.rivals.length + 1 : 0, H: hits });
+      G: round(car.g, 10), T: car.tyres.map(Math.round), o: +car.on, w: round(car.load, 50), L: R ? R.lights : 0, S: !R ? 'menu' : game.paused ? 'pause' : R.state, P: R ? (R.state === 'done' ? R.place0 : R.place) : 0, N: R ? R.lap : 0, R: R && R.mode === 'race' ? R.rivals.length + 1 : 0, H: hits, V: game.note || null, A: game.near || null, Y: +!!(game.drsReady && R && R.state === 'run') });
   };
+  const FOES = ['KAI', 'MIRA', 'JUNO', 'OTTO', 'LEO', 'NOVA', 'REX']; let noteSeen = null, hitAt = 0, hitN = null; const hitNow = h => { if (hitN !== null && h > hitN) hitAt = performance.now(); hitN = h; return performance.now() - hitAt < 220 && hitAt > 0; };
   // Wheel: show what the game screen sends.
   const fromGame = () => {
     const d = link.data; if (!d || !E[d.e]) return; if (d.e !== cfg.engine) { useEngine(d.e); drawEngines(); }
     const ease = (a, b) => a + (b - a) * 0.45; car.rpm = ease(car.rpm, num(d.r, 0, 22000)); car.v = ease(car.v, num(d.v, 0, 120)); car.load = num(d.w, 0, 1); car.gear = Math.round(num(d.k, 0, 8)); car.soc = num(d.c, 0, 1); car.lapT = num(d.l, 0, 1e5); car.best = d.t ? num(d.t, 0, 1e5) : null;
     car.delta = typeof d.d === 'number' ? num(d.d, -999, 999) : null; car.drs = d.D === 1; car.boost = d.X === 1; car.g = num(d.G, -9, 9); if (Array.isArray(d.T)) car.tyres = car.tyres.map((t, i) => num(d.T[i], 0, 300)); car.on = d.o === 1; lights = num(d.L, 0, 5);
     const h = num(d.H, 0, 1e9); if (hitSeen !== null && h > hitSeen && navigator.vibrate) navigator.vibrate(60); hitSeen = h;
-    const of = num(d.R, 0, 20), p = num(d.P, 0, 20); put($('msg'), d.S === 'run' ? (of ? `อันดับ ${p} จาก ${of}, รอบ ${num(d.N, 0, 99)}` : 'จับเวลา') : d.S === 'lights' ? 'เตรียมตัว รอไฟแดงดับ' : d.S === 'pause' ? 'พักอยู่ กด START เพื่อเล่นต่อ' : d.S === 'done' ? (of ? `จบการแข่ง อันดับ ${p}` : 'จบแล้ว') : 'กด START เพื่อเริ่มแข่ง');
+    const go = ['run', 'lights', 'done'].includes(d.S); app.classList.toggle('onrace', go); app.classList.toggle('man2', !cfg.auto); const pf = $('pflash'); pf.className = hitNow(h) ? 'hit' : car.rpm > car.spec.max * 0.955 && d.S === 'run' ? 'shift' : d.Y === 1 ? 'drs' : ''; $('drs').classList.toggle('hint', d.Y === 1);
+    if (d.V && d.V.n !== noteSeen) { const first = noteSeen === null; noteSeen = d.V.n; if (!first && typeof d.V.t === 'string') { const q = $('pnote'); q.textContent = d.V.t.slice(0, 60); q.className = ['good', 'bad', 'last'].includes(d.V.c) ? d.V.c : ''; void q.offsetWidth; q.classList.add('show'); } }
+    const of = num(d.R, 0, 20), p = num(d.P, 0, 20); put($('msg'), d.S === 'run' ? (of ? `P${p}/${of}  รอบ ${num(d.N, 0, 99)}${Array.isArray(d.A) && FOES[d.A[0]] ? `  ${FOES[d.A[0]]} ${d.A[1] > 0 ? 'นำ' : 'ตาม'} ${Math.abs(num(d.A[1], -999, 999)).toFixed(1)} วิ` : ''}` : 'จับเวลา') : d.S === 'lights' ? 'เตรียมตัว รอไฟแดงดับ' : d.S === 'pause' ? 'พักอยู่ กด START เพื่อเล่นต่อ' : d.S === 'done' ? (of ? `จบการแข่ง อันดับ ${p}` : 'จบแล้ว') : 'กด START เพื่อเริ่มแข่ง');
   };
 
   /* ---------- screen: full, lock, settings ---------- */
   const screenText = () => {
-    ['full', 'gfull', 'mfull'].forEach(i => { $(i).setAttribute('aria-pressed', String(View.full)); $(i).textContent = View.full ? 'ย่อจอ' : 'เต็มจอ'; });
+    ['full', 'mfull'].forEach(i => { $(i).setAttribute('aria-pressed', String(View.full)); $(i).textContent = View.full ? 'ย่อจอ' : 'เต็มจอ'; });
     $('lock').setAttribute('aria-pressed', String(View.locked !== null)); $('lock').textContent = View.locked !== null ? 'ปลดล็อก' : 'ล็อกแนวนอน';
   };
   View.onchange = screenText; View.apply(); screenText();
-  $('full').onclick = $('gfull').onclick = $('mfull').onclick = async () => {
+  $('full').onclick = $('mfull').onclick = async () => {
     const on = !View.full, ok = await View.toggleFull(); if (!on || ok) return;
     const t = inClaude ? 'เบราว์เซอร์นี้ซ่อนแถบไม่ได้ แต่ล็อกแนวจอให้แล้ว' : 'ล็อกแนวจอแล้ว อยากได้เต็มจอจริงบน iPhone ให้กดแชร์ แล้วเลือกเพิ่มไปยังหน้าจอโฮม'; say(t); msgT = 7; $('gmsg').textContent = t;
   };
@@ -252,7 +256,7 @@
     put($('soc'), e.ers ? Math.round(car.soc * 100) + '%' : 'ไม่มี'); $('socbar').style.transform = `scaleX(${e.ers ? car.soc : 0})`;
     put($('gforce'), Math.abs(car.g).toFixed(1));
     tyres.forEach((t, i) => { const c = car.tyres[i]; put(t, Math.round(c) + '°'); t.style.background = c < 85 ? '#6ea0ff' : c < 112 ? '#00d7c3' : c < 125 ? '#ffffff' : '#ff6a74'; });
-    $('drs').setAttribute('aria-pressed', String(car.drs)); B.setAttribute('aria-pressed', String(car.boost));
+    $('drs').setAttribute('aria-pressed', String(car.drs)); B.setAttribute('aria-pressed', String(car.boost || (remote && boostHeld)));
     if (!remote) put($('start').firstElementChild, car.on || car.startT ? 'STOP' : 'START'), put($('start').lastElementChild, car.on || car.startT ? 'ดับเครื่อง' : 'สตาร์ท');
     pedalView($('gas'), gv); pedalView($('brake'), bv); put($('source'), test ? 'กำลังเล่นเดโม เหยียบเพื่อขับเอง' : SRC[gas.source]);
     if (frame % 2 === 0) {
@@ -274,7 +278,7 @@
   let last = performance.now();
   const tick = now => {
     const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000)); last = now; frame++;
-    gamepad(); const g1 = gas.step(dt), b1 = brake.step(dt), g2 = gas2.step(dt), b2 = brake2.step(dt);
+    gamepad(); const g1 = gas.step(dt), b1 = brake.step(dt), g2 = gas2.step(dt), b2 = brake2.step(dt); if (boostHeld && Math.max(b1, b2) > 0.1) boostHeld = false;
     if (game.active) {
       const w = link.role === 'host' ? fromWheel() : { g: 0, b: 0, x: false }; if (link.role !== 'host') game.extra = 0;
       const gv = Math.max(g1, g2, w.g), bv = Math.max(b1, b2, w.b), live = game.race && !game.paused && game.race.state !== 'menu'; car.auto = cfg.auto || !!(game.race && game.race.auto);

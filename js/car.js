@@ -60,7 +60,7 @@
         drive = wr > e.max ? 0 : Math.min(power / Math.max(7, this.v), grip * 1.02); slip = this.v < 32 && want > 0.6 ? clamp(want * (1 - this.v / 32), 0, 1) * 0.7 : 0;
         drive -= (1 - want) * 1500 * x * Math.min(1, this.v / 8);
       }
-      const drag = (this.drs ? 0.70 : 0.86) * this.v * this.v + (this.v > 0.3 ? 130 + (inp.drag || 0) : 0);
+      const drag = (this.drs ? 0.70 : 0.86) * (inp.tow || 1) * this.v * this.v + (this.v > 0.3 ? 130 + (inp.drag || 0) : 0);
       const brake = this.brk * 800 * (17 + 0.0040 * this.v * this.v) * (inp.surf || 1);
       const a = (drive - drag - (this.v > 0.05 ? brake : 0)) / 800;
       this.v = Math.max(0, this.v + a * dt); this.g += ((this.v > 0.1 || a > 0 ? a / 9.81 : 0) - this.g) * Math.min(1, dt * 10);

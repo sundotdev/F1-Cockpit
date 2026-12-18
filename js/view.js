@@ -58,7 +58,7 @@
     },
     read(e) {
       if (e.beta === null || e.gamma === null) return; this.seen = true; const R = Math.PI / 180, b = e.beta * R, g = e.gamma * R, x = Math.cos(b) * Math.sin(g), y = -Math.sin(b);
-      if (Math.hypot(x, y) < 0.22) return;                                       // lying flat: no wheel angle to read
+      if (Math.hypot(x, y) < 0.22) { this.value *= 0.9; return; }                                       // lying flat: no wheel angle to read
       this.raw = Math.atan2(x, -y) / R + View.shown; let d = this.raw - this.zero; d = ((d + 540) % 360 + 360) % 360 - 180;
       const a = Math.max(0, Math.abs(d) - 1.5) / this.range, v = Math.sign(d) * Math.min(1, Math.pow(a, 1.15)); this.value += (v - this.value) * 0.55; this.deg = d;
     },

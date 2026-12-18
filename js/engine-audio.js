@@ -25,6 +25,7 @@
     }
 
     build() {
+      try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* not supported */ }
       const AC = window.AudioContext || window.webkitAudioContext;
       const c = this.ctx = new AC({ latencyHint: 'interactive' }), gain = v => { const g = c.createGain(); g.gain.value = v; return g; };
       const filt = (type, f, q) => { const b = c.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q || 0.7; return b; };

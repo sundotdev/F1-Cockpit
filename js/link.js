@@ -45,7 +45,7 @@
       } else {
         const dial = () => { if (this.run !== run || this.up) return; clearTimeout(this.timer); if (this.conn) { const o = this.conn; this.conn = null; o.close(); } if (!P.disconnected && P.open) attach(P.connect(PREFIX + this.code, { reliable: false, serialization: 'json' })); this.timer = setTimeout(dial, 6000); };
         this.retry = () => { clearTimeout(this.timer); this.timer = setTimeout(dial, 400); };
-        P.on('open', () => { if (this.run !== run) return; this.say('waiting'); dial(); });
+        P.on('open', () => { if (this.run !== run) return; this.say('waiting'); dial(); setTimeout(() => { if (this.run === run && !this.up && this.status === 'waiting') this.say('slow'); }, 12000); });
         P.on('error', e => { if (this.run !== run) return; if (e.type === 'peer-unavailable') { if (!this.up) this.say('notfound'); } else if (!this.up) this.say('failed'); });
       }
     }
