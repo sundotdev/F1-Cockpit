@@ -8,7 +8,7 @@
 
   const MEDAL = ['', 'เหรียญทองแดง', 'เหรียญเงิน', 'เหรียญทอง'], COL = ['#c62a36', '#1f3fa8', '#f08a24', '#1e6b4a', '#e9e6dc', '#5a2d82', '#2b8fd6'];
 
-  const LIVERY = [['เงินทะเล', '#d3dadc', '#00b8a9', 0], ['ราตรี', '#1d2329', '#ff2b3a', 3], ['ส้มอาทิตย์', '#f08a24', '#10324a', 6], ['น้ำเงินขาว', '#eef1f2', '#2456d6', 10], ['ม่วงนีออน', '#45247e', '#ff4fa3', 15], ['ทองแชมป์', '#caa23f', '#14181a', 21]];
+  const LIVERY = [['เงินทะเล', '#b4bcbf', '#00a89a', 0], ['ราตรี', '#1d2329', '#ff2b3a', 3], ['ส้มอาทิตย์', '#f08a24', '#10324a', 6], ['น้ำเงินขาว', '#eef1f2', '#2456d6', 10], ['ม่วงนีออน', '#45247e', '#ff4fa3', 15], ['ทองแชมป์', '#caa23f', '#14181a', 21]];
   // Three goals are drawn for every race. s: what happened, l: level number 0..2
   const GOALS = [
     { t: l => `แซงให้ได้ ${3 + l} คัน`, ok: (s, l) => s.pass >= 3 + l }, { t: l => `เข้าโค้งเพอร์เฟกต์ ${4 + l * 2} ครั้ง`, ok: (s, l) => s.perfect >= 4 + l * 2 }, { t: () => 'ไม่หลุดสนามเลย', ok: s => s.out < 0.4 },
@@ -24,7 +24,7 @@
       this.active = true; this.menu('title'); const c = this.car;
       if (!this.scene) {
         $('go').disabled = true; $('go').textContent = 'กำลังโหลด';
-        try { if (!window.THREE) await load('lib/three.min.js'); if (!window.TrackScene) await load('js/scene.js'); await new Promise(r => setTimeout(r, 30)); this.scene = new window.TrackScene($('view')); this.scene.livery = LIVERY[this.cfg.car].slice(1, 3); this.useTrack(this.cfg.track); }
+        try { if (!window.THREE) await load('lib/three.min.js'); if (!window.SKY) await load('lib/sky.js'); if (!window.Looks) await load('js/looks.js'); if (!window.TrackScene) await load('js/scene.js'); await new Promise(r => setTimeout(r, 30)); this.scene = new window.TrackScene($('view')); this.scene.livery = LIVERY[this.cfg.car].slice(1, 3); this.useTrack(this.cfg.track); }
         catch (e) { console.error(e); $('gmsg').textContent = 'เปิดฉาก 3D ไม่ได้ เบราว์เซอร์นี้อาจปิด WebGL อยู่'; $('go').textContent = 'เล่นไม่ได้'; return; }
       }
       if (!this.active) return; c.ext = true; this.keep = { best: c.best, last: c.last, trace: c.bestTrace }; c.hooks.lap = t => this.onLap(t); this.setup(); if (!$('menu').hidden) this.scene.show = 'title'; $('go').disabled = false; $('go').textContent = 'แข่งเลย';
@@ -33,7 +33,7 @@
       this.track = new Track(id); this.scene.build(this.track); const A = this.audio;
       this.race = new Race(this.track, this.car, {
         light: n => n && A.tone(440, 0.16), go: () => { A.tone(880, 0.5); this.flash('ไป!'); this.place = 0; }, finish: p => this.finish(p),
-        hit: f => { this.hit(); const r = this.race; A.pop(0.5 + f * 0.8); this.scene.shake = Math.max(this.scene.shake, f); this.edge('hit'); this.scene.burst('spark', r.x + Math.sin(r.h) * 2.6, 0.3, r.z + Math.cos(r.h) * 2.6, Math.sin(r.h) * this.car.v * 0.7, Math.cos(r.h) * this.car.v * 0.7, 10); if (navigator.vibrate) try { navigator.vibrate(30 + f * 90); } catch (e) { /* not allowed */ } } });
+        hit: f => { this.hit(); this.glitch = 0.45 + f * 0.5; const r = this.race; A.pop(0.5 + f * 0.8); this.scene.shake = Math.max(this.scene.shake, f); this.edge('hit'); this.scene.burst('spark', r.x + Math.sin(r.h) * 2.6, 0.3, r.z + Math.cos(r.h) * 2.6, Math.sin(r.h) * this.car.v * 0.7, Math.cos(r.h) * this.car.v * 0.7, 10); if (navigator.vibrate) try { navigator.vibrate(30 + f * 90); } catch (e) { /* not allowed */ } } });
       this.race.hooks.perfect = () => { this.st.perfect++; this.event('โค้งเพอร์เฟกต์ +5% แบต', 'good'); };
       this.mapPath();
     }
@@ -54,7 +54,7 @@
       } else if (this.race.state === 'run' && this.race.mode === 'race' && this.race.lap === this.race.laps) this.event('รอบสุดท้าย', 'last'); else this.event(time(t));
     }
     begin() { this.unlock(); this.setup(); const c = this.car; c.on = true; c.startT = 0; c.rpm = c.spec.idle; this.race.start(); this.hideMenu(); if (this.race.mode === 'race') this.event(`${NAMES[this.cfg.foe]}: ${TAUNT[(this.cfg.races || 0) % 4]}`, 'bad'); $('view').focus({ preventScroll: true }); }
-    hideMenu() { $('menu').hidden = true; this.scene.show = null; $('drive').classList.add('racing'); }
+    hideMenu() { if (this.scene.dr) this.scene.dr = null; $('menu').hidden = true; this.scene.show = null; $('drive').classList.add('racing'); }
     menu(kind, p) {
       const m = $('menu'), r = this.race; m.hidden = false; m.scrollTop = 0; m.dataset.kind = kind; $('drive').classList.toggle('racing', kind === 'pause'); if (this.scene) this.scene.show = kind === 'pause' ? null : kind;
       put($('mtitle'), { title: 'F1 cockpit', pause: 'พักเกม', end: r && r.mode === 'race' ? 'จบการแข่ง' : 'จบรอบ' }[kind]); put($('gmsg'), ''); put($('go'), { title: 'แข่งเลย', pause: 'เริ่มใหม่', end: 'แข่งอีกครั้ง' }[kind]); put($('toTitle'), kind === 'pause' ? 'ออกจากการแข่ง' : 'เมนูหลัก'); this.drawTracks();
@@ -63,9 +63,9 @@
       const all = r.rivals.map(x => ({ n: x.name, g: x.gap, c: COL[x.id] })).concat({ n: 'คุณ', g: 0, me: 1, c: '#d3dadc' }).sort((a, b) => a.g - b.g); $('result').innerHTML = all.map((x, i) => `<li${x.me ? ' class="me"' : ''}><b>${i + 1}</b><i style="background:${x.c}"></i><span>${x.n}</span><output>${i === 0 ? time(r.finish + x.g) : '+' + (x.g - all[0].g).toFixed(1)}</output></li>`).join('');
     }
     drawTracks() {
-      const K = { sunset: '#c98d5c' };
+      const K = { bay: '#3f6f8f', bangsaen: '#c98d5c' };
       $('tracks').innerHTML = Object.entries(TRACKS).map(([id, t]) => { const X = t.points.map(p => -p[0]), Y = t.points.map(p => -p[1]), a = Math.min(...X), b = Math.max(...X), c = Math.min(...Y), d = Math.max(...Y), s = 52 / Math.max(b - a, d - c), best = (this.cfg.records || {})[id + '-' + this.cfg.level], m = medal(id, this.cfg.level, best).got;
-        return `<button data-t="${id}" aria-pressed="${id === this.cfg.track}" style="--c:${K[t.theme]}"><svg viewBox="0 0 60 60"><path d="M${X.map((x, i) => ((x - (a + b) / 2) * s + 30).toFixed(1) + ' ' + ((Y[i] - (c + d) / 2) * s + 30).toFixed(1)).join('L')}Z"/></svg><span><b>${t.name}</b><small>${t.note}</small><em class="m${m}">${best ? time(best) : 'ยังไม่มีสถิติ'}</em></span></button>`; }).join('');
+        return `<button data-t="${id}" aria-pressed="${id === this.cfg.track}" style="--c:${K[id]}"><svg viewBox="0 0 60 60"><path d="M${X.map((x, i) => ((x - (a + b) / 2) * s + 30).toFixed(1) + ' ' + ((Y[i] - (c + d) / 2) * s + 30).toFixed(1)).join('L')}Z"/></svg><span><b>${t.name}</b><small>${t.note}</small><em class="m${m}">${best ? time(best) : 'ยังไม่มีสถิติ'}</em></span></button>`; }).join('');
     }
     drawGoals(done) {
       const race = this.cfg.gmode === 'race'; $('goals').hidden = !race; $('goals').innerHTML = !race ? '' : this.goals().map((g, i) => `<li class="${done ? (done[i] ? 'yes' : 'no') : ''}"><svg viewBox="0 0 24 24"><path d="M12 2l3 7 7 .6-5.300 4.700 1.700 7.200L12 17.600 5.600 21.500l1.700-7.200L2 9.600 9 9z"/></svg>${g.text}</li>`).join('');
@@ -84,11 +84,11 @@
       if (on) { this.menu('pause'); if (why) put($('gmsg'), why); this.audio.quiet(); } else { this.hideMenu(); this.unlock(); if (this.race.state === 'run') this.resumeT = 2.4; }
     }
     anim(f, t, cls) { f.textContent = t; f.className = cls || ''; void f.offsetWidth; f.classList.add('show'); }
-    flash(t) { this.anim($('flash'), t); } event(t, cls) { this.note = { n: ((this.note && this.note.n) || 0) + 1, t, c: cls || '' }; this.anim($('event'), t, cls); if (cls === 'good') { this.audio.tone(660, 0.08); setTimeout(() => this.audio.tone(990, 0.12), 110); } }
+    flash(t) { this.anim($('flash'), t); } event(t, cls) { $('eventt').textContent = t; this.note = { n: ((this.note && this.note.n) || 0) + 1, t, c: cls || '' }; { const q = $('event'); q.className = cls || ''; void q.offsetWidth; q.classList.add('show'); } this.audio.tone(cls === 'bad' ? 300 : 1250, 0.035); if (cls === 'good') { this.audio.tone(660, 0.08); setTimeout(() => this.audio.tone(990, 0.12), 110); } }
     edge(cls) { this.anim($('edge'), '', cls); }
     // Start button on a linked wheel: begins, pauses or resumes, whichever fits.
     press() { if (!this.race) return; if (!$('menu').hidden) { if (!$('go').disabled) (this.paused ? $('resume') : $('go')).click(); } else this.pause(true); }
-    camera() { this.cfg.cam = this.scene.cam = this.scene.cam === 'cockpit' ? 'chase' : 'cockpit'; this.audio.setView(this.scene.cam === 'cockpit' ? 'cockpit' : 'onboard'); this.save(); }
+    camera() { const L = ['cockpit', 'chase', 'drone']; this.cfg.cam = this.scene.cam = L[(L.indexOf(this.scene.cam) + 1) % 3]; this.event({ cockpit: 'กล้องในค็อกพิต', chase: 'กล้องท้ายรถ', drone: 'กล้องโดรน FPV' }[this.cfg.cam]); this.audio.setView(this.scene.cam === 'cockpit' ? 'cockpit' : 'onboard'); this.save(); }
 
     bind() {
       $('go').onclick = () => this.begin(); $('resume').onclick = () => this.pause(false); $('gback').onclick = () => this.pause(true);
@@ -131,10 +131,19 @@
       if (best && bd < 160) { const ahead = best.prog - r.prog, rel = (best.v - this.car.v) * Math.sign(ahead || 1), g = best.v * 3.6 % 46 / 46; this.audio.rival(Math.max(3, bd), Math.max(-1, Math.min(1, (best.off - r.lat) / Math.max(4, Math.abs(ahead)))), this.car.spec.max * (r.state === 'lights' ? 0.5 : 0.76 + 0.2 * g), 340 / (340 + rel)); } else this.audio.rivG && this.audio.rivG.gain.setTargetAtTime(0, this.audio.ctx.currentTime, 0.1);
     }
 
+    // The drone's picture arrives by radio: on-screen figures, and static that grows when the link weakens.
+    fpv(r, c, dt) {
+      const on = this.scene.cam === 'drone' && !this.scene.show; if (on !== this.fpvOn) { this.fpvOn = on; $('drive').classList.toggle('fpv', on); } if (!on) return;
+      const t = r.clock, D = this.scene.dr; this.glitch = Math.max(0, (this.glitch || 0) - dt * 0.9); const fade = Math.max(0, Math.sin(t * 0.37) * Math.sin(t * 0.23 + 1) - 0.72) * 1.6, bad = Math.min(1, fade + this.glitch), still = matchMedia('(prefers-reduced-motion:reduce)').matches;
+      $('horizon').style.transform = `rotate(${(this.scene.bank || 0) * 57}deg)`; $('view').style.transform = bad > 0.35 && !still && Math.random() < 0.35 ? `translateX(${(Math.random() - 0.5) * 16 * bad}px) skewX(${(Math.random() - 0.5) * 1.6 * bad}deg)` : '';
+      if (this.frame % 4 === 0) { const s = $('static'), x = s.getContext('2d'), im = this.snow || (this.snow = x.createImageData(320, 180)), d = im.data, a = still ? 0 : 16 + bad * 140, band = (t * 38 | 0) % 120; for (let y = 0, i = 0; y < 180; y++) { const tear = bad > 0.3 && Math.random() < bad * 0.10 ? 150 : 0, roll = Math.abs(y - band * 1.6) < 6 ? 26 : 0; for (let k = 0; k < 320; k++, i += 4) { const v = Math.random() * 255 | 0; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = Math.random() * a * 0.55 + (Math.random() < 0.5 ? tear : 0) + roll; } } x.putImageData(im, 0, 0); }
+      if (this.frame % 8) return; const z = n => String(Math.floor(n)).padStart(2, '0'); put($('fpvrec'), `REC ${z(t / 60)}:${z(t % 60)}`); put($('fpvlink'), `RSSI ${Math.round(99 - bad * 70 - Math.random() * 3)}\n5.8G CH4\nLQ ${Math.round(100 - bad * 55)}%`); put($('fpvbat'), `${(14.2 + c.soc * 2.5).toFixed(1)}V\n${Math.round(22 + c.v * 0.5)}A\nALT ${D ? D.y.toFixed(1) : '4.0'}m`); put($('fpvspd'), `${Math.round(c.v * 3.6)} KM/H   GEAR ${c.gear || 'N'}   DST ${Math.max(0, Math.round(r.prog))}m`); $('fpvlink').classList.toggle('low', bad > 0.35);
+    }
     mapPath() { const T = this.track, X = [...T.x], Z = [...T.z], a = Math.min(...X), b = Math.max(...X), c = Math.min(...Z), d = Math.max(...Z), k = 88 / Math.max(b - a, d - c); this.mp = p => [50 + ((a + b) / 2 - p.x) * k, 50 - (p.z - (c + d) / 2) * k]; $('map').innerHTML = `<path d="M${X.filter((_, i) => i % 6 === 0).map((x, i) => this.mp({ x, z: Z[i * 6] }).map(v => v.toFixed(1)).join(' ')).join('L')}Z"/>` + '<circle class="r" r="2.6"/>'.repeat(7) + '<circle class="me" r="4"/>'; this.dots = [...$('map').querySelectorAll('circle')]; }
     draw(dt, gv, bv, led) {
       const r = this.race, c = this.car; if (!r || !this.scene) return; this.frame++; this.scene.render(r, this.paused ? 0.0001 : dt, this.frame);
       led($('gleds')); put($('ggear'), c.gear || 'N'); put($('gspeed'), Math.round(c.v * 3.6)); 
+      this.fpv(r, c, dt);
       const T0 = r.state === 'lights'; $('lights').hidden = !T0 || this.paused; if (T0) [...$('lights').children].forEach((l, i) => l.classList.toggle('on', i < r.lights));
       if (this.frame % 4) return; $('glap').classList.toggle('last', r.mode === 'race' && r.lap === r.laps); const race = r.mode === 'race';
       put($('gpos'), race ? 'P' + (r.state === 'done' ? r.place0 : r.place) : 'จับเวลา'); put($('gof'), race ? '/' + (r.rivals.length + 1) : ''); put($('glap'), race ? `รอบ ${r.lap}/${r.laps}` : `รอบที่ ${r.lap === 0 ? 1 : Math.max(1, Math.floor(r.prog / r.t.len) + 1)}`); put($('gtime'), time(c.lapT)); put($('gbest'), time(c.best));

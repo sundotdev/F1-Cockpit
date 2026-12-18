@@ -5,12 +5,14 @@
   const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), STEP = 4, HALF = 7, RUNOFF = 13;
   // Each track is a closed loop of points in metres, starting on the main straight heading +z.
   const TRACKS = {
-    bay: { ref: 68.1, name: 'อ่าวอาทิตย์', note: '4.6 กม. ทางตรงริมทะเล', theme: 'sunset', points: [[0, 0], [0, 300], [0, 570], [-50, 720], [-190, 770], [-330, 700], [-480, 690], [-610, 790], [-790, 800], [-900, 690], [-880, 540], [-760, 450], [-620, 390], [-600, 280], [-700, 190], [-860, 140], [-950, 10], [-900, -150], [-730, -220], [-560, -150], [-440, -20], [-300, -30], [-230, -170], [-240, -330], [-150, -450], [-40, -400], [0, -260]] }
+    bay: { ref: 68.1, name: 'อ่าวอาทิตย์', note: '4.6 กม. ทางตรงริมทะเล', runoff: 13, points: [[0, 0], [0, 300], [0, 570], [-50, 720], [-190, 770], [-330, 700], [-480, 690], [-610, 790], [-790, 800], [-900, 690], [-880, 540], [-760, 450], [-620, 390], [-600, 280], [-700, 190], [-860, 140], [-950, 10], [-900, -150], [-730, -220], [-560, -150], [-440, -20], [-300, -30], [-230, -170], [-240, -330], [-150, -450], [-40, -400], [0, -260]] },
+    // Modelled on the character of the Bangsaen street races (about 3.7 km, anti-clockwise, beach road then town streets); not a surveyed map.
+    bangsaen: { ref: 69.5, pace: 1.036, name: 'บางแสน', note: '3.7 กม. ถนนริมหาด กำแพงชิด', runoff: 2.4, street: true, points: [[0, 0], [0, 220], [6, 440], [20, 616], [33, 704], [68, 750], [132, 759], [209, 752], [255, 777], [271, 836], [295, 882], [358, 898], [462, 887], [513, 847], [521, 770], [517, 682], [546, 616], [612, 583], [651, 535], [647, 449], [607, 400], [517, 387], [466, 354], [455, 275], [475, 216], [458, 161], [475, 101], [477, -44], [473, -209], [455, -312], [398, -363], [297, -363], [224, -385], [205, -451], [176, -513], [103, -535], [33, -508], [4, -440], [0, -242]] }
   };
 
   class Track {
     constructor(id) {
-      this.id = TRACKS[id] ? id : 'bay'; this.def = TRACKS[this.id]; const P = this.def.points, n = P.length, raw = [], cr = (a, b, c, d, t) => 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t);
+      this.id = TRACKS[id] ? id : 'bay'; this.def = TRACKS[this.id]; this.runoff = this.def.runoff; const P = this.def.points, n = P.length, raw = [], cr = (a, b, c, d, t) => 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t);
       for (let i = 0; i < n; i++) for (let j = 0; j < 60; j++) { const q = [-1, 0, 1, 2].map(k => P[(i + k + n) % n]); raw.push([0, 1].map(d => cr(q[0][d], q[1][d], q[2][d], q[3][d], j / 60))); }
       const acc = [0]; for (let i = 1; i <= raw.length; i++) { const a = raw[i - 1], b = raw[i % raw.length]; acc.push(acc[i - 1] + Math.hypot(b[0] - a[0], b[1] - a[1])); }
       this.len = acc[raw.length]; this.n = Math.round(this.len / STEP); this.ds = this.len / this.n;
@@ -105,7 +107,7 @@
       this.idx = q.i; this.lat = q.lat; this.prog += dsp; if (this.state === 'run') c.lapStep(dt, dsp);
       const out = Math.abs(q.lat), rel = Math.atan2(Math.sin(this.h - T.h[q.i]), Math.cos(this.h - T.h[q.i])); this.wrong = Math.abs(rel) > 2 && v > 3;
       this.kerb = out > HALF - 0.9 && out < HALF + 1.3 && Math.abs(T.k[q.i]) > 0.004; this.off = out > HALF + 1.2; this.surf = this.off ? 0.5 : 1;
-      const wall = HALF + RUNOFF - 1.1;
+      const wall = HALF + T.runoff - 1.1;
       if (out > wall) {
         const sg = Math.sign(q.lat), p = T.at(q.i, sg * wall), al = q.s - q.i * T.ds; this.x = p.x + Math.sin(p.h) * al; this.z = p.z + Math.cos(p.h) * al;
         const into = v * Math.max(0, -Math.sin(rel) * sg); if (into > 0.5) { if (into > 3) this.bang(into / 18); if (Math.abs(rel) < 1.6) this.h = T.h[q.i] + sg * 0.03; c.v *= clamp(1 - into * 0.022, 0.35, 1); this.yaw = 0; } }      this.corner(dt); this.drive(dt);
@@ -123,7 +125,7 @@
       this.tow = this.car.v > 40 && this.rivals.some(r => { const d = r.prog - this.prog; return d > 6 && d < 38 && Math.abs(r.off - this.lat) < 1.7; });
       const T = this.t, me = { prog: this.prog, off: this.lat, v: this.car.v, me: true }, all = this.rivals.concat(me), pace = LEVELS[this.level].ai;
       for (const r of this.rivals) {
-        const gap = this.prog - r.prog, k = pace * r.pace * (this.state === 'run' ? 1 + clamp(gap / 2600, -0.025, 0.03) : 1); let lim = T.val(T.v, r.prog + r.v * 0.12) * k; const line = T.val(T.line, r.prog + 8); let want = line + r.bias;
+        const gap = this.prog - r.prog, k = pace * r.pace * (T.def.pace || 1) * (this.state === 'run' ? 1 + clamp(gap / 2600, -0.025, 0.03) : 1); let lim = T.val(T.v, r.prog + r.v * 0.12) * k; const line = T.val(T.line, r.prog + 8); let want = line + r.bias;
         let blocked = false;
         for (const o of all) { if (o === r) continue; const d = o.prog - r.prog; if (d > 0 && d < 7 + r.v * 0.35 && Math.abs(o.off - r.off) < 2.5) { blocked = true; if (d < 6.5 + Math.max(0, r.v - o.v) * 0.7) lim = Math.min(lim, o.v * 0.97); r.side = r.side || (o.off > 0 ? -1 : 1); want = clamp(o.off + r.side * 3.6, -5.2, 5.2); } }
         if (!blocked) r.side = 0;
