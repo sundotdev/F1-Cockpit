@@ -12,19 +12,19 @@
       // 90 degree V6 with three crank pins fires unevenly (90/150), which gives its gruff growl
       fire: [0, 90, 240, 330, 480, 570], bank: [0, 1, 0, 1, 0, 1],
       pipe: [0.00205, 0.00223], collector: 0.0047, reflect: 0.58, damp: 0.34, rise: 0.00012, tail: 0.00062, thump: 0.50,
-      noise: 0.46, drive: 2.5, lowpass: 7200, body: [[250, 0.9, 9], [820, 1.0, 5], [2300, 1.2, 4]]
+      noise: 0.46, drive: 3.2, lowpass: 7600, body: [[250, 0.9, 9], [820, 1.0, 5], [2300, 1.2, 4]]
     },
     v8: {
       name: 'V8 2.4 ลิตร', short: 'V8', idle: 5000, max: 18000, scale: 20, gears: 7, turbo: false, ers: true,
       fire: [0, 90, 180, 270, 360, 450, 540, 630], bank: [0, 1, 1, 0, 1, 0, 0, 1],
       pipe: [0.00118, 0.00127], collector: 0.0031, reflect: 0.60, damp: 0.25, rise: 0.00008, tail: 0.00036, thump: 0.40,
-      noise: 0.36, drive: 2.7, lowpass: 9500, body: [[620, 1.2, 4], [1900, 1.2, 5], [4200, 1.4, 4]]
+      noise: 0.36, drive: 3.4, lowpass: 9500, body: [[620, 1.2, 4], [1900, 1.2, 5], [4200, 1.4, 4]]
     },
     v10: {
       name: 'V10 3.0 ลิตร', short: 'V10', idle: 5000, max: 19000, scale: 20, gears: 7, turbo: false, ers: false,
       fire: [0, 72, 144, 216, 288, 360, 432, 504, 576, 648], bank: [0, 1, 0, 1, 0, 1, 0, 1, 0, 1],
       pipe: [0.00085, 0.00091], collector: 0.0024, reflect: 0.62, damp: 0.16, rise: 0.00005, tail: 0.00021, thump: 0.35,
-      noise: 0.36, drive: 2.8, lowpass: 11500, body: [[780, 1.2, 4], [2300, 1.1, 6], [5200, 1.5, 4]]
+      noise: 0.36, drive: 3.4, lowpass: 11500, body: [[780, 1.2, 4], [2300, 1.1, 6], [5200, 1.5, 4]]
     }
   };
 
@@ -55,7 +55,7 @@
     const cycles = Math.max(8, Math.round((seconds || 1.1) * rpm / 120));
     const n = Math.round(cycles * sr * 120 / rpm), cyc = n / cycles;
     const rand = rng(Math.round(rpm) * 2 + (onLoad ? 1 : 0)), cylRand = rng(77);
-    const trim = e.fire.map(() => 1 + (cylRand() - 0.5) * 0.16);       // no two cylinders are identical
+    const trim = e.fire.map(() => 1 + (cylRand() - 0.5) * 0.34);       // no two cylinders are identical
     const wander = e.fire.map(() => [1 + Math.floor(cylRand() * 3), cylRand() * 6.283]);   // each cylinder burns richer and leaner over the loop
     const banks = [new Float32Array(n), new Float32Array(n)];
     const rise = e.rise * sr * (onLoad ? 1 : 1.5), tail = e.tail * sr, slow = tail * 2.6, len = Math.ceil(slow * 8);

@@ -39,20 +39,26 @@
       this.limiter.connect(this.master).connect(this.analyser).connect(c.destination);
 
       // engine path: loops -> ignition cut -> throttle filter -> view filter
-      this.bus = gain(0); this.cut = gain(1); this.thr = filt('lowpass', 4000, 0.8); this.low = filt('lowshelf', 230); this.low.gain.value = 4;
+      this.bus = gain(0); this.cut = gain(1); this.thr = filt('lowpass', 4000, 0.8); this.low = filt('lowshelf', 230); this.low.gain.value = 7;
       this.vHp = filt('highpass', 90); this.vLp = filt('lowpass', 12000); this.engineOut = gain(1);
       this.bus.connect(this.cut).connect(this.thr).connect(this.low).connect(this.vHp).connect(this.vLp).connect(this.engineOut).connect(this.limiter);
 
+      const osc = (type, out) => { const o = c.createOscillator(); o.type = type; o.frequency.value = 200; o.connect(out); o.start(); return o; };
       this.reverb = c.createConvolver();
       const ir = c.createBuffer(2, Math.round(c.sampleRate * 1.5), c.sampleRate);
       for (let i = 0; i < 2; i++) ir.getChannelData(i).set(S.renderImpulse(c.sampleRate, 1.5, 11 + i * 8));
       this.reverb.buffer = ir; this.wet = gain(0.1);
       this.engineOut.connect(this.reverb).connect(this.wet).connect(this.limiter);
 
-      const osc = (type, out) => { const o = c.createOscillator(); o.type = type; o.frequency.value = 200; o.connect(out); o.start(); return o; };
       // looping noise for wind, turbo air and tyres
       const nb = new Float32Array(c.sampleRate * 3); for (let i = 0; i < nb.length; i++) nb[i] = Math.random() * 2 - 1;
       const noise = c.createBufferSource(); noise.buffer = buf(nb); noise.loop = true; noise.start();
+
+      // growl: the engine again, overdriven and kept to the chest-and-throat range that phone speakers can still play
+      const sat = c.createWaveShaper(), sc = new Float32Array(1025); for (let i = 0; i < 1025; i++) sc[i] = Math.tanh((i - 512) / 512 * 5 + 0.35) - Math.tanh(0.35); sat.curve = sc;
+      const gh = filt('highpass', 130); this.grF = filt('lowpass', 1100, 1.1); this.grG = gain(0); this.cut.connect(sat).connect(gh).connect(this.grF).connect(this.grG).connect(this.low);
+      // sub: half the firing rate, the beat felt under the note
+      this.subG = gain(0); const sl = filt('lowpass', 420); this.sub = osc('sawtooth', sl); sl.connect(this.subG).connect(this.cut);
 
       // combustion roar: live noise opened by every exhaust pulse, so it never repeats like a loop does
       const abs = c.createWaveShaper(), curve = new Float32Array(257); for (let i = 0; i < 257; i++) curve[i] = Math.pow(Math.abs(i - 128) / 128, 1.5); abs.curve = curve;
@@ -106,7 +112,7 @@
     update(s) {
       if (!this.ctx || !this.layers.length) return;
       const t = this.ctx.currentTime, e = this.spec, m = this.mix, p = VIEWS[this.view], set = (a, v, k) => a.setTargetAtTime(v, t, k || 0.012);
-      const load = t < this.blipT ? Math.max(s.load, 0.75) : s.load;                       // throttle blip on a downshift
+      const load = t < this.blipT ? Math.max(s.load, 0.95) : s.load;                       // throttle blip on a downshift
       this.wob += (Math.random() - 0.5 - this.wob) * 0.25;                                 // a petrol engine never holds one exact speed
       const rpm = Math.max(300, s.rpm) * (1 + this.wob * (0.004 + 0.012 * (1 - load) * Math.max(0, 1 - s.rpm / e.max * 1.6))), x = rpm / e.max, L = this.layers;
       let i = 0; while (i < L.length - 2 && rpm > L[i + 1].rpm) i++;
@@ -121,6 +127,8 @@
       set(this.bus.gain, s.running ? m.engine * (0.72 + 0.70 * Math.pow(x, 1.3)) * (0.75 + 0.5 * load) : 0, s.running ? 0.015 : 0.12);
       set(this.cut.gain, s.cut ? 0.10 : 1, 0.004);
       set(this.thr.frequency, 1700 + 3800 * x + 15000 * Math.pow(load, 1.4) * x, 0.02);
+      set(this.grF.frequency, 800 + 900 * x, 0.03); set(this.grG.gain, s.running ? m.engine * (0.10 + 0.22 * load) : 0, 0.02);
+      set(this.sub.frequency, rpm / 120 * e.fire.length / 2, 0.012); set(this.subG.gain, s.running ? m.engine * (0.05 + 0.11 * load) : 0, 0.03);
       set(this.roarF.frequency, 520 + 1500 * x, 0.03); set(this.roarD.gain, s.running ? 0.5 + 0.9 * load : 0, 0.02);
 
       const turbo = e.turbo && s.running ? m.turbo : 0, tf = 1300 + 5600 * s.spool;       // compressor whistle follows turbine speed
@@ -135,18 +143,18 @@
       set(this.starter.frequency, 90 + rpm * 0.16, 0.03); set(this.starterG.gain, s.starting ? 0.09 : 0, 0.04);
 
       if (s.running && s.overrun > 0 && t > this.nextPop) {                                // crackle on lift-off
-        this.pop(0.15 + Math.random() * 0.5 * s.overrun); if (Math.random() < 0.4) this.pop(0.12 + Math.random() * 0.25, 0.022 + Math.random() * 0.03);   // unburnt fuel often goes off in pairs
+        this.pop(0.22 + Math.random() * 0.75 * s.overrun, 0, Math.random() < 0.35); if (Math.random() < 0.4) this.pop(0.12 + Math.random() * 0.25, 0.022 + Math.random() * 0.03);   // unburnt fuel often goes off in pairs
         this.nextPop = t + 0.04 + Math.random() * (0.30 - 0.2 * s.overrun);
       }
     }
 
-    pop(level, delay) {
+    pop(level, delay, big) {
       if (!this.ctx || !this.mix.pops) return;
       const c = this.ctx, src = c.createBufferSource(), g = this.gain(level * this.mix.pops);
-      src.buffer = this.pops[Math.floor(Math.random() * this.pops.length)]; src.playbackRate.value = 0.85 + Math.random() * 0.5;
+      src.buffer = this.pops[big ? 5 + Math.floor(Math.random() * 3) : Math.floor(Math.random() * this.pops.length)]; src.playbackRate.value = (big ? 0.62 : 0.85) + Math.random() * (big ? 0.25 : 0.5);
       src.connect(g).connect(this.popBus); src.start(c.currentTime + (delay || 0));
     }
-    shift(up) { if (!up && this.ctx) this.blipT = this.ctx.currentTime + 0.09; this.pop(up ? 0.55 : 0.4, up ? 0.028 : 0.01); if (!up && Math.random() < 0.6) this.pop(0.3, 0.09); }
+    shift(up) { if (!up && this.ctx) this.blipT = this.ctx.currentTime + 0.13; this.pop(up ? 0.95 : 0.65, up ? 0.028 : 0.01, true); if (up) this.pop(0.4, 0.075); else { this.pop(0.5, 0.085, true); if (Math.random() < 0.6) this.pop(0.35, 0.15); } }
 
     // Rival car passing by: dist in metres, pan -1..1, rate includes the Doppler shift.
     rival(dist, pan, rpm, doppler) {
