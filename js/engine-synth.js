@@ -11,20 +11,20 @@
       name: 'V6 Turbo Hybrid', short: 'V6', idle: 4200, max: 12800, scale: 14, gears: 8, turbo: true, ers: true,
       // 90 degree V6 with three crank pins fires unevenly (90/150), which gives its gruff growl
       fire: [0, 90, 240, 330, 480, 570], bank: [0, 1, 0, 1, 0, 1],
-      pipe: [0.00205, 0.00223], reflect: 0.56, damp: 0.42, rise: 0.00020, tail: 0.00070,
-      noise: 0.30, drive: 1.9, lowpass: 5200, body: [[310, 1.3, 5], [1150, 1.1, 4], [2700, 1.4, 3]]
+      pipe: [0.00205, 0.00223], collector: 0.0047, reflect: 0.58, damp: 0.34, rise: 0.00012, tail: 0.00062, thump: 0.50,
+      noise: 0.46, drive: 2.5, lowpass: 7200, body: [[250, 0.9, 9], [820, 1.0, 5], [2300, 1.2, 4]]
     },
     v8: {
       name: 'V8 2.4 ลิตร', short: 'V8', idle: 5000, max: 18000, scale: 20, gears: 7, turbo: false, ers: true,
       fire: [0, 90, 180, 270, 360, 450, 540, 630], bank: [0, 1, 1, 0, 1, 0, 0, 1],
-      pipe: [0.00118, 0.00127], reflect: 0.60, damp: 0.25, rise: 0.00010, tail: 0.00036,
-      noise: 0.24, drive: 2.3, lowpass: 9500, body: [[620, 1.2, 4], [1900, 1.2, 5], [4200, 1.4, 4]]
+      pipe: [0.00118, 0.00127], collector: 0.0031, reflect: 0.60, damp: 0.25, rise: 0.00008, tail: 0.00036, thump: 0.40,
+      noise: 0.36, drive: 2.7, lowpass: 9500, body: [[620, 1.2, 4], [1900, 1.2, 5], [4200, 1.4, 4]]
     },
     v10: {
       name: 'V10 3.0 ลิตร', short: 'V10', idle: 5000, max: 19000, scale: 20, gears: 7, turbo: false, ers: false,
       fire: [0, 72, 144, 216, 288, 360, 432, 504, 576, 648], bank: [0, 1, 0, 1, 0, 1, 0, 1, 0, 1],
-      pipe: [0.00085, 0.00091], reflect: 0.62, damp: 0.16, rise: 0.00005, tail: 0.00021,
-      noise: 0.26, drive: 2.5, lowpass: 11500, body: [[780, 1.2, 4], [2300, 1.1, 6], [5200, 1.5, 4]]
+      pipe: [0.00085, 0.00091], collector: 0.0024, reflect: 0.62, damp: 0.16, rise: 0.00005, tail: 0.00021, thump: 0.35,
+      noise: 0.36, drive: 2.8, lowpass: 11500, body: [[780, 1.2, 4], [2300, 1.1, 6], [5200, 1.5, 4]]
     }
   };
 
@@ -56,16 +56,17 @@
     const n = Math.round(cycles * sr * 120 / rpm), cyc = n / cycles;
     const rand = rng(Math.round(rpm) * 2 + (onLoad ? 1 : 0)), cylRand = rng(77);
     const trim = e.fire.map(() => 1 + (cylRand() - 0.5) * 0.16);       // no two cylinders are identical
+    const wander = e.fire.map(() => [1 + Math.floor(cylRand() * 3), cylRand() * 6.283]);   // each cylinder burns richer and leaner over the loop
     const banks = [new Float32Array(n), new Float32Array(n)];
-    const rise = e.rise * sr * (onLoad ? 1 : 1.5), tail = e.tail * sr, len = Math.ceil(tail * 9);
+    const rise = e.rise * sr * (onLoad ? 1 : 1.5), tail = e.tail * sr, slow = tail * 2.6, len = Math.ceil(slow * 8);
     for (let c = 0; c < cycles; c++) for (let k = 0; k < e.fire.length; k++) {
       const spread = onLoad ? 0.10 : 0.62;                               // combustion gets ragged off throttle
-      const amp = trim[k] * (1 + (rand() - 0.5) * 2 * spread) * (!onLoad && rand() < 0.12 ? 0.15 : 1);
+      const amp = trim[k] * (1 + 0.09 * Math.sin(6.283185307 * wander[k][0] * c / cycles + wander[k][1])) * (1 + (rand() - 0.5) * 2 * spread) * (!onLoad && rand() < 0.12 ? 0.15 : 1);
       const t0 = (c + e.fire[k] / 720) * cyc + (rand() - 0.5) * cyc * (onLoad ? 0.0022 : 0.007);
       const buf = banks[e.bank[k]], start = Math.ceil(t0);
       for (let i = 0; i < len; i++) {
-        const t = start + i - t0, a = t / rise, b = t / tail;
-        buf[((start + i) % n + n) % n] += amp * (a * Math.exp(1 - a) - 0.42 * b * Math.exp(1 - b));
+        const t = start + i - t0, a = t / rise, b = t / tail, d = t / slow;
+        buf[((start + i) % n + n) % n] += amp * (a * Math.exp(1 - a) - 0.42 * b * Math.exp(1 - b) + e.thump * d * Math.exp(1 - d));   // crack of the valve opening, suction, then the gas behind it
       }
     }
     let mix = new Float32Array(n);
@@ -81,16 +82,20 @@
         if (p) mix[i] += y + (rand() * 2 - 1) * env * e.noise * (onLoad ? 1 : 1.5);   // gas turbulence rides the pulses
       }
     }
-    mix = biquadLoop(mix, coef('hp', 85, 0.7, 0, sr));
+    const dc = Math.round(e.collector * sr), tailpipe = new Float32Array(n);                // both banks meet in one longer tailpipe
+    for (let p = 0; p < 2; p++) for (let i = 0; i < n; i++) tailpipe[i] = mix[i] - 0.34 * tailpipe[(i - dc + n) % n];
+    mix = tailpipe;
+    mix = biquadLoop(mix, coef('hp', 55, 0.7, 0, sr));
     for (const [f, q, g] of e.body) mix = biquadLoop(mix, coef('pk', f, q, onLoad ? g : g * 0.4, sr));
     let rms = 0; for (let i = 0; i < n; i++) rms += mix[i] * mix[i]; rms = Math.sqrt(rms / n) || 1;
     const drive = (onLoad ? e.drive : e.drive * 0.55) * 0.55 / rms;
     for (let i = 0; i < n; i++) mix[i] = Math.tanh(mix[i] * drive + 0.18);             // slight asymmetry = even harmonics
     mix = biquadLoop(mix, coef('lp', onLoad ? e.lowpass : e.lowpass * 0.42, 0.7, 0, sr));
-    mix = biquadLoop(mix, coef('hp', 60, 0.7, 0, sr));
+    mix = biquadLoop(mix, coef('hp', 45, 0.7, 0, sr));
     rms = 0; for (let i = 0; i < n; i++) rms += mix[i] * mix[i]; rms = Math.sqrt(rms / n) || 1;
     const g = (onLoad ? 0.22 : 0.13) / rms;
     for (let i = 0; i < n; i++) mix[i] *= g;
+    mix.rpm = cycles * 120 * sr / n;                                    // exact, so loops never drift out of phase with each other
     return mix;
   }
 

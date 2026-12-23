@@ -13,7 +13,7 @@
     constructor() {
       this.ctx = null; this.sets = {}; this.layers = []; this.view = 'onboard'; this.muted = false;
       this.mix = { master: 0.8, engine: 1, turbo: 0.7, gear: 0.6, wind: 0.6, pops: 0.8 };
-      this.pops = []; this.nextPop = 0;
+      this.pops = []; this.nextPop = 0; this.blipT = 0; this.wob = 0;
     }
     get state() { return this.ctx ? this.ctx.state : 'off'; }
 
@@ -39,9 +39,9 @@
       this.limiter.connect(this.master).connect(this.analyser).connect(c.destination);
 
       // engine path: loops -> ignition cut -> throttle filter -> view filter
-      this.bus = gain(0); this.cut = gain(1); this.thr = filt('lowpass', 4000, 0.8);
+      this.bus = gain(0); this.cut = gain(1); this.thr = filt('lowpass', 4000, 0.8); this.low = filt('lowshelf', 230); this.low.gain.value = 4;
       this.vHp = filt('highpass', 90); this.vLp = filt('lowpass', 12000); this.engineOut = gain(1);
-      this.bus.connect(this.cut).connect(this.thr).connect(this.vHp).connect(this.vLp).connect(this.engineOut).connect(this.limiter);
+      this.bus.connect(this.cut).connect(this.thr).connect(this.low).connect(this.vHp).connect(this.vLp).connect(this.engineOut).connect(this.limiter);
 
       this.reverb = c.createConvolver();
       const ir = c.createBuffer(2, Math.round(c.sampleRate * 1.5), c.sampleRate);
@@ -53,6 +53,11 @@
       // looping noise for wind, turbo air and tyres
       const nb = new Float32Array(c.sampleRate * 3); for (let i = 0; i < nb.length; i++) nb[i] = Math.random() * 2 - 1;
       const noise = c.createBufferSource(); noise.buffer = buf(nb); noise.loop = true; noise.start();
+
+      // combustion roar: live noise opened by every exhaust pulse, so it never repeats like a loop does
+      const abs = c.createWaveShaper(), curve = new Float32Array(257); for (let i = 0; i < 257; i++) curve[i] = Math.pow(Math.abs(i - 128) / 128, 1.5); abs.curve = curve;
+      this.roarF = filt('bandpass', 900, 0.55); this.roarD = gain(0); const roarG = gain(0);
+      this.thr.connect(abs).connect(this.roarD).connect(roarG.gain); noise.connect(this.roarF).connect(roarG).connect(this.low);
 
       this.turboG = gain(0); this.turboA = osc('sine', this.turboG); const t2 = gain(0.35); t2.connect(this.turboG); this.turboB = osc('sine', t2);
       this.airF = filt('bandpass', 4000, 3.5); this.airG = gain(0); noise.connect(this.airF).connect(this.airG);
@@ -77,8 +82,10 @@
       this.kind = kind; this.spec = S.ENGINES[kind];
       if (!this.ctx) return;
       const c = this.ctx, old = this.layers, now = c.currentTime;
-      if (!this.sets[kind]) this.sets[kind] = S.anchors(this.spec).map(rpm => ({
-        rpm, on: this.buf(S.renderLoop(this.spec, rpm, true, c.sampleRate)), off: this.buf(S.renderLoop(this.spec, rpm, false, c.sampleRate)) }));
+      if (!this.sets[kind]) this.sets[kind] = S.anchors(this.spec).map(rpm => {
+        const on = S.renderLoop(this.spec, rpm, true, c.sampleRate), off = S.renderLoop(this.spec, rpm, false, c.sampleRate);
+        return { rpm: on.rpm, on: this.buf(on), off: this.buf(off) };
+      });
       old.forEach(l => ['on', 'off'].forEach(k => { l[k].g.gain.setTargetAtTime(0, now, 0.03); l[k].src.stop(now + 0.2); }));
       const start = c.currentTime + 0.03;
       this.layers = this.sets[kind].map(s => {
@@ -99,33 +106,37 @@
     update(s) {
       if (!this.ctx || !this.layers.length) return;
       const t = this.ctx.currentTime, e = this.spec, m = this.mix, p = VIEWS[this.view], set = (a, v, k) => a.setTargetAtTime(v, t, k || 0.012);
-      const rpm = Math.max(300, s.rpm), x = rpm / e.max, L = this.layers;
+      const load = t < this.blipT ? Math.max(s.load, 0.75) : s.load;                       // throttle blip on a downshift
+      this.wob += (Math.random() - 0.5 - this.wob) * 0.25;                                 // a petrol engine never holds one exact speed
+      const rpm = Math.max(300, s.rpm) * (1 + this.wob * (0.004 + 0.012 * (1 - load) * Math.max(0, 1 - s.rpm / e.max * 1.6))), x = rpm / e.max, L = this.layers;
       let i = 0; while (i < L.length - 2 && rpm > L[i + 1].rpm) i++;
       const f = Math.min(1, Math.max(0, (rpm - L[i].rpm) / (L[i + 1].rpm - L[i].rpm)));
-      const on = Math.sin(s.load * Math.PI / 2), off = Math.cos(s.load * Math.PI / 2);
+      const on = Math.sin(load * Math.PI / 2), off = Math.cos(load * Math.PI / 2);
       L.forEach((l, k) => {
         const w = k === i ? Math.cos(f * Math.PI / 2) : k === i + 1 ? Math.sin(f * Math.PI / 2) : 0;
         const rate = Math.min(4, rpm / l.rpm);
         set(l.on.src.playbackRate, rate); set(l.off.src.playbackRate, rate);
         set(l.on.g.gain, w * on); set(l.off.g.gain, w * off);
       });
-      set(this.bus.gain, s.running ? m.engine * (0.75 + 1.15 * Math.pow(x, 1.3)) * (0.75 + 0.5 * s.load) : 0, s.running ? 0.015 : 0.12);
+      set(this.bus.gain, s.running ? m.engine * (0.72 + 0.70 * Math.pow(x, 1.3)) * (0.75 + 0.5 * load) : 0, s.running ? 0.015 : 0.12);
       set(this.cut.gain, s.cut ? 0.10 : 1, 0.004);
-      set(this.thr.frequency, 1500 + 3500 * x + 15000 * Math.pow(s.load, 1.4) * x, 0.02);
+      set(this.thr.frequency, 1700 + 3800 * x + 15000 * Math.pow(load, 1.4) * x, 0.02);
+      set(this.roarF.frequency, 520 + 1500 * x, 0.03); set(this.roarD.gain, s.running ? 0.5 + 0.9 * load : 0, 0.02);
 
       const turbo = e.turbo && s.running ? m.turbo : 0, tf = 1300 + 5600 * s.spool;       // compressor whistle follows turbine speed
-      set(this.turboA.frequency, tf, 0.03); set(this.turboB.frequency, tf * 1.494, 0.03); set(this.turboG.gain, turbo * 0.030 * Math.pow(s.spool, 1.6), 0.04);
-      set(this.airF.frequency, tf * 0.9, 0.04); set(this.airG.gain, turbo * 0.10 * Math.pow(s.spool, 2) * (0.5 + 0.5 * s.load), 0.04);
-      const mg = e.ers && s.running ? m.turbo * (s.boost ? 0.05 : s.harvest * 0.045) : 0;
+      set(this.turboA.frequency, tf, 0.03); set(this.turboB.frequency, tf * 1.494, 0.03); set(this.turboG.gain, turbo * 0.011 * Math.pow(s.spool, 1.6), 0.04);
+      set(this.airF.frequency, tf * 0.9, 0.04); set(this.airG.gain, turbo * 0.075 * Math.pow(s.spool, 2) * (0.5 + 0.5 * s.load), 0.04);
+      const mg = e.ers && s.running ? m.turbo * (s.boost ? 0.016 : s.harvest * 0.014) : 0;
       set(this.mgu.frequency, 500 + 2100 * x, 0.02); set(this.mguG.gain, mg, 0.05);
       const v = s.speed / 95, gf = rpm / 60 * 11.4;                                        // straight-cut gears
-      set(this.gearA.frequency, gf); set(this.gearB.frequency, gf * 1.62); set(this.gearG.gain, s.gear > 0 ? m.gear * 0.032 * Math.min(1, v * 1.6) * (0.45 + 0.55 * Math.max(s.load, s.harvest)) : 0, 0.03);
+      set(this.gearA.frequency, gf); set(this.gearB.frequency, gf * 1.62); set(this.gearG.gain, s.gear > 0 ? m.gear * 0.017 * Math.min(1, v * 1.6) * (0.45 + 0.55 * Math.max(s.load, s.harvest)) : 0, 0.03);
       set(this.windF.frequency, 260 + 900 * v, 0.08); set(this.windG.gain, m.wind * p.wind * 0.42 * v * v, 0.08);
       set(this.tyreF.frequency, 700 + 500 * s.slip, 0.04); set(this.tyreG.gain, m.wind * 0.30 * s.slip, 0.05);
       set(this.starter.frequency, 90 + rpm * 0.16, 0.03); set(this.starterG.gain, s.starting ? 0.09 : 0, 0.04);
 
       if (s.running && s.overrun > 0 && t > this.nextPop) {                                // crackle on lift-off
-        this.pop(0.15 + Math.random() * 0.5 * s.overrun); this.nextPop = t + 0.04 + Math.random() * (0.34 - 0.2 * s.overrun);
+        this.pop(0.15 + Math.random() * 0.5 * s.overrun); if (Math.random() < 0.4) this.pop(0.12 + Math.random() * 0.25, 0.022 + Math.random() * 0.03);   // unburnt fuel often goes off in pairs
+        this.nextPop = t + 0.04 + Math.random() * (0.30 - 0.2 * s.overrun);
       }
     }
 
@@ -135,7 +146,7 @@
       src.buffer = this.pops[Math.floor(Math.random() * this.pops.length)]; src.playbackRate.value = 0.85 + Math.random() * 0.5;
       src.connect(g).connect(this.popBus); src.start(c.currentTime + (delay || 0));
     }
-    shift(up) { this.pop(up ? 0.55 : 0.4, up ? 0.028 : 0.01); if (!up && Math.random() < 0.6) this.pop(0.3, 0.09); }
+    shift(up) { if (!up && this.ctx) this.blipT = this.ctx.currentTime + 0.09; this.pop(up ? 0.55 : 0.4, up ? 0.028 : 0.01); if (!up && Math.random() < 0.6) this.pop(0.3, 0.09); }
 
     // Rival car passing by: dist in metres, pan -1..1, rate includes the Doppler shift.
     rival(dist, pan, rpm, doppler) {
